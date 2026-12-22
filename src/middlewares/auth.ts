@@ -49,3 +49,14 @@ export function requireAuth(...roles: Role[]) {
     next();
   };
 }
+
+/** Role check for routes already behind requireAuth(); does not verify the JWT again. */
+export function requireRole(...roles: Role[]) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.user) throw new HttpError(401, 'UNAUTHENTICATED', 'Please log in to continue.');
+    if (!roles.includes(req.user.role)) {
+      throw new HttpError(403, 'FORBIDDEN', 'You do not have access to this resource.');
+    }
+    next();
+  };
+}

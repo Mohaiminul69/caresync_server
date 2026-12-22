@@ -9,6 +9,11 @@ const count = (filter: Filter<Doctor>) => doctorsCollection.countDocuments(filte
 
 const findBySlug = (slug: string) => doctorsCollection.findOne({ slug });
 
+const findById = (id: ObjectId) => doctorsCollection.findOne({ _id: id });
+
+/** The doctor profile owned by a logged-in operator. */
+const findByUserId = (userId: string) => doctorsCollection.findOne({ userId });
+
 /** Number of reviews per star rating for one doctor. */
 const ratingBreakdown = (doctorId: ObjectId) =>
   reviewsCollection
@@ -21,4 +26,4 @@ const ratingBreakdown = (doctorId: ObjectId) =>
 const latestReviews = (doctorId: ObjectId, limit: number) =>
   reviewsCollection.find({ doctorId }).sort({ createdAt: -1 }).limit(limit).toArray();
 
-export default { findPage, count, findBySlug, ratingBreakdown, latestReviews };
+export default { findPage, count, findBySlug, findById, findByUserId, ratingBreakdown, latestReviews };

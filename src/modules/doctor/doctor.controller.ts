@@ -1,6 +1,11 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { HttpError } from '../../lib/http-error.ts';
+import { dhakaNow } from '../../lib/time.ts';
+import { parse } from '../../lib/validate.ts';
+import { rangeSchema } from '../slot/slot.controller.ts';
+import slotService, { getOwnDoctor } from '../slot/slot.service.ts';
+import { toPublicDoctor } from './doctor.presenter.ts';
 import { CONSULT_MODES, type ConsultMode } from './doctor.model.ts';
 import doctorService, { DOCTOR_SORTS } from './doctor.service.ts';
 
@@ -49,12 +54,29 @@ const search = async (req: Request, res: Response) => {
   res.json(await doctorService.search({ ...rest, cities: city, modes: mode }));
 };
 
-const getBySlug = async (req: Request<{ slug: string }>, res: Response) => {
+function slugParam(req: Request<{ slug: string }>) {
   const slug = req.params.slug.toLowerCase();
   if (!/^[a-z0-9-]{1,80}$/.test(slug)) {
     throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'This doctor could not be found.');
   }
-  res.json(await doctorService.getBySlug(slug));
+  return slug;
+}
+
+const getBySlug = async (req: Request<{ slug: string }>, res: Response) => {
+  res.json(await doctorService.getBySlug(slugParam(req)));
 };
 
-export default { search, getBySlug };
+/** Public: a verified doctor's bookable slots for the next few days. */
+const availability = async (req: Request<{ slug: string }>, res: Response) => {
+  const { from = dhakaNow().date, days } = parse(rangeSchema, req.query);
+  const doctor = await doctorService.getVerified(slugParam(req));
+  res.json({ data: await slotService.availability(doctor, from, Math.min(days, 14)) });
+};
+
+/** The logged-in doctor's own profile, whatever its status. */
+const me = async (req: Request, res: Response) => {
+  const doctor = await getOwnDoctor(req.user!.id);
+  res.json({ data: { ...toPublicDoctor(doctor), status: doctor.status } });
+};
+
+export default { search, getBySlug, availability, me };

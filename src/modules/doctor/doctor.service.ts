@@ -76,11 +76,17 @@ const search = async (q: DoctorSearch) => {
   };
 };
 
-const getBySlug = async (slug: string) => {
+/** A doctor patients can see and book; 404 for pending, rejected or suspended. */
+const getVerified = async (slug: string) => {
   const doctor = await doctorRepository.findBySlug(slug);
   if (!doctor || doctor.status !== 'verified') {
     throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'This doctor could not be found.');
   }
+  return doctor;
+};
+
+const getBySlug = async (slug: string) => {
+  const doctor = await getVerified(slug);
 
   const [breakdown, latest] = await Promise.all([
     doctorRepository.ratingBreakdown(doctor._id!),
@@ -95,4 +101,4 @@ const getBySlug = async (slug: string) => {
   };
 };
 
-export default { search, getBySlug };
+export default { search, getBySlug, getVerified };

@@ -1,0 +1,66 @@
+import type { Filter, ObjectId } from 'mongodb';
+import { appointmentsCollection, type Appointment } from './appointment.model.ts';
+
+const insert = async (appointment: Appointment) => {
+  const { insertedId } = await appointmentsCollection.insertOne(appointment);
+  return { ...appointment, _id: insertedId };
+};
+
+const findById = (id: ObjectId) => appointmentsCollection.findOne({ _id: id });
+
+/** The booking that currently holds this doctor + date + start time, if any. */
+const findHolder = (doctorId: ObjectId, date: string, startTime: string) =>
+  appointmentsCollection.findOne({ doctorId, date, startTime, holdsSlot: true });
+
+/** Bookings holding any of these slots. */
+const findHoldersForSlots = (slotIds: ObjectId[]) =>
+  appointmentsCollection
+    .find({ slotId: { $in: slotIds }, holdsSlot: true })
+    .project<Pick<Appointment, 'slotId' | 'status' | 'holdExpiresAt'>>({
+      slotId: 1,
+      status: 1,
+      holdExpiresAt: 1,
+    })
+    .toArray();
+
+/** Frees slots whose unpaid hold has run out. Runs before each booking. */
+const releaseExpiredHolds = (filter: Filter<Appointment>) =>
+  appointmentsCollection.updateMany(
+    { ...filter, holdsSlot: true, status: 'pending', paymentStatus: 'unpaid', holdExpiresAt: { $lt: new Date() } },
+    {
+      $set: {
+        holdsSlot: false,
+        status: 'cancelled',
+        cancelReason: 'Payment was not completed in time.',
+        updatedAt: new Date(),
+      },
+    }
+  );
+
+const findPage = (filter: Filter<Appointment>, skip: number, limit: number) =>
+  appointmentsCollection
+    .find(filter)
+    .sort({ date: -1, startTime: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
+    .toArray();
+
+const count = (filter: Filter<Appointment>) => appointmentsCollection.countDocuments(filter);
+
+/** Which unique index a duplicate-key error came from. */
+function duplicateKey(err: unknown): 'slot' | 'ref' | null {
+  if (typeof err !== 'object' || err === null || (err as { code?: number }).code !== 11000) return null;
+  const pattern = (err as { keyPattern?: Record<string, number> }).keyPattern ?? {};
+  return 'ref' in pattern ? 'ref' : 'slot';
+}
+
+export default {
+  insert,
+  findById,
+  findHolder,
+  findHoldersForSlots,
+  releaseExpiredHolds,
+  findPage,
+  count,
+  duplicateKey,
+};

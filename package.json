@@ -9,7 +9,9 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "seed:admin": "tsx src/scripts/seed-admin.ts",
-    "seed:doctors": "tsx src/scripts/seed-doctors.ts"
+    "seed:doctors": "tsx src/scripts/seed-doctors.ts",
+    "db:indexes": "tsx src/scripts/create-indexes.ts",
+    "seed:slots": "tsx src/scripts/seed-slots.ts"
   },
   "dependencies": {
     "better-auth": "^1.7.31",

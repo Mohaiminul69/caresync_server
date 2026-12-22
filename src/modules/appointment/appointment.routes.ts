@@ -1,0 +1,12 @@
+import { Router } from 'express';
+import { requireAuth, requireRole } from '../../middlewares/auth.ts';
+import appointmentController from './appointment.controller.ts';
+
+export const appointmentRouter = Router();
+
+// C3: every appointment route needs a valid JWT (401 without one).
+appointmentRouter.use(requireAuth());
+// Only patients book (403 for doctors and admins).
+appointmentRouter.post('/', requireRole('user'), appointmentController.create);
+appointmentRouter.get('/', appointmentController.list);
+appointmentRouter.get('/:id', appointmentController.getById);

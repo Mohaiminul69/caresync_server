@@ -1,0 +1,138 @@
+import { randomInt } from 'node:crypto';
+import { ObjectId, type Filter } from 'mongodb';
+import { HttpError } from '../../lib/http-error.ts';
+import { dhakaNow, isPast } from '../../lib/time.ts';
+import type { AuthUser } from '../../middlewares/auth.ts';
+import doctorRepository from '../doctor/doctor.repository.ts';
+import slotRepository from '../slot/slot.repository.ts';
+import {
+  HOLD_MINUTES,
+  PLATFORM_FEE,
+  type Appointment,
+  type AppointmentStatus,
+} from './appointment.model.ts';
+import { toAppointmentView } from './appointment.presenter.ts';
+import appointmentRepository from './appointment.repository.ts';
+
+/** CS-DDMM-NNNN, using today's date in Dhaka. */
+function newRef() {
+  const [, month, day] = dhakaNow().date.split('-');
+  return `CS-${day}${month}-${String(randomInt(0, 10_000)).padStart(4, '0')}`;
+}
+
+const create = async (user: AuthUser, input: { slotId: string; reason: string }) => {
+  const slot = ObjectId.isValid(input.slotId)
+    ? await slotRepository.findById(new ObjectId(input.slotId))
+    : null;
+  if (!slot) throw new HttpError(404, 'SLOT_NOT_FOUND', 'This slot could not be found.');
+
+  const doctor = await doctorRepository.findById(slot.doctorId);
+  if (!doctor || doctor.status !== 'verified') {
+    throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'This doctor is not taking bookings.');
+  }
+  if (isPast(slot.date, slot.startTime)) {
+    throw new HttpError(400, 'SLOT_IN_PAST', 'This slot has already started. Please pick a later one.');
+  }
+
+  // An unpaid hold that ran out should not block the next patient.
+  await appointmentRepository.releaseExpiredHolds({
+    doctorId: slot.doctorId,
+    date: slot.date,
+    startTime: slot.startTime,
+  });
+
+  const now = new Date();
+  const base: Omit<Appointment, 'ref'> = {
+    doctorId: doctor._id!,
+    slotId: slot._id!,
+    patientId: user.id,
+    patientName: user.name,
+    patientEmail: user.email,
+    doctorName: doctor.name,
+    doctorSlug: doctor.slug,
+    clinic: doctor.clinic,
+    date: slot.date,
+    startTime: slot.startTime,
+    endTime: slot.endTime,
+    mode: slot.mode,
+    reason: input.reason,
+    fee: slot.fee,
+    platformFee: PLATFORM_FEE,
+    total: slot.fee + PLATFORM_FEE,
+    status: 'pending',
+    paymentStatus: 'unpaid',
+    holdsSlot: true,
+    holdExpiresAt: new Date(now.getTime() + HOLD_MINUTES * 60_000),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Retry only when the random booking reference collides.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const saved = await appointmentRepository.insert({ ...base, ref: newRef() });
+      return toAppointmentView(saved, user.role);
+    } catch (err) {
+      const key = appointmentRepository.duplicateKey(err);
+      if (key === 'ref') continue;
+      if (key === 'slot') {
+        // C2: the unique index refused a second booking for this doctor, date and time.
+        const holder = await appointmentRepository.findHolder(slot.doctorId, slot.date, slot.startTime);
+        const message =
+          holder?.patientId === user.id
+            ? 'You already have a booking for this slot.'
+            : holder?.status === 'pending'
+              ? 'Another patient is paying for this slot right now. Please pick another time.'
+              : 'This slot is already booked. Please pick another time.';
+        throw new HttpError(409, 'SLOT_TAKEN', message);
+      }
+      throw err;
+    }
+  }
+  throw new HttpError(503, 'TRY_AGAIN', 'Could not create the booking. Please try again.');
+};
+
+/** Patients see their own, doctors see theirs, admins see all. */
+async function scopeFor(user: AuthUser): Promise<Filter<Appointment>> {
+  if (user.role === 'admin') return {};
+  if (user.role === 'operator') {
+    const doctor = await doctorRepository.findByUserId(user.id);
+    if (!doctor) throw new HttpError(403, 'NO_DOCTOR_PROFILE', 'Your doctor profile has not been set up yet.');
+    return { doctorId: doctor._id! };
+  }
+  return { patientId: user.id };
+}
+
+const list = async (
+  user: AuthUser,
+  q: { status?: AppointmentStatus; page: number; limit: number }
+) => {
+  const scope = await scopeFor(user);
+  await appointmentRepository.releaseExpiredHolds(scope);
+  const filter: Filter<Appointment> = { ...scope, ...(q.status && { status: q.status }) };
+  const [items, total] = await Promise.all([
+    appointmentRepository.findPage(filter, (q.page - 1) * q.limit, q.limit),
+    appointmentRepository.count(filter),
+  ]);
+  return {
+    data: items.map((a) => toAppointmentView(a, user.role)),
+    meta: { page: q.page, limit: q.limit, total, totalPages: Math.ceil(total / q.limit) },
+  };
+};
+
+const getById = async (user: AuthUser, id: string) => {
+  const appointment = ObjectId.isValid(id)
+    ? await appointmentRepository.findById(new ObjectId(id))
+    : null;
+  const scope = await scopeFor(user);
+  const allowed =
+    appointment &&
+    (user.role === 'admin' ||
+      ('patientId' in scope && appointment.patientId === scope.patientId) ||
+      ('doctorId' in scope && appointment.doctorId.equals(scope.doctorId as ObjectId)));
+  // 404 rather than 403, so ids of other people's bookings reveal nothing.
+  if (!allowed) throw new HttpError(404, 'APPOINTMENT_NOT_FOUND', 'This appointment could not be found.');
+  return toAppointmentView(appointment, user.role);
+};
+
+export default { create, list, getById };

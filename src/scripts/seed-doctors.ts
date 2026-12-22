@@ -1,6 +1,7 @@
 // Seeds departments, doctors (each with an operator login) and reviews. Safe to re-run.
 // Run: npm run seed:doctors   Doctor logins use the password Doctor@1234.
 import { client, db } from '../config/db.ts';
+import { createIndexes } from '../config/indexes.ts';
 import { auth } from '../lib/auth.ts';
 import { departmentsCollection } from '../modules/department/department.model.ts';
 import { doctorsCollection, type Doctor } from '../modules/doctor/doctor.model.ts';
@@ -51,17 +52,6 @@ function makeReviews(doctorId: Doctor['_id'], modes: Doctor['modes']): Review[] 
       createdAt: new Date(Date.now() - daysAgo * 86_400_000),
     };
   });
-}
-
-async function createIndexes() {
-  await Promise.all([
-    departmentsCollection.createIndex({ slug: 1 }, { unique: true }),
-    doctorsCollection.createIndex({ slug: 1 }, { unique: true }),
-    doctorsCollection.createIndex({ userId: 1 }, { unique: true }),
-    doctorsCollection.createIndex({ status: 1, department: 1, fee: 1 }),
-    doctorsCollection.createIndex({ status: 1, rating: -1 }),
-    reviewsCollection.createIndex({ doctorId: 1, createdAt: -1 }),
-  ]);
 }
 
 try {
