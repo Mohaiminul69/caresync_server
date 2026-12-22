@@ -40,6 +40,9 @@ export interface Appointment {
   /** Unpaid pending bookings stop holding the slot after this time. */
   holdExpiresAt: Date | null;
   cancelReason?: string;
+  /** SSLCommerz transaction id of the payment that confirmed this booking. */
+  transactionId?: string | null;
+  paidAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

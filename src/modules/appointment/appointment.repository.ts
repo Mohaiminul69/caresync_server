@@ -37,6 +37,18 @@ const releaseExpiredHolds = (filter: Filter<Appointment>) =>
     }
   );
 
+/** Extends the hold of a booking that still holds its slot. False if it no longer does. */
+const extendHold = async (id: ObjectId, until: Date) =>
+  (
+    await appointmentsCollection.updateOne(
+      { _id: id, holdsSlot: true, status: 'pending', paymentStatus: 'unpaid' },
+      { $set: { holdExpiresAt: until, updatedAt: new Date() } }
+    )
+  ).matchedCount === 1;
+
+const update = (id: ObjectId, fields: Partial<Appointment>) =>
+  appointmentsCollection.updateOne({ _id: id }, { $set: { ...fields, updatedAt: new Date() } });
+
 const findPage = (filter: Filter<Appointment>, skip: number, limit: number) =>
   appointmentsCollection
     .find(filter)
@@ -60,6 +72,8 @@ export default {
   findHolder,
   findHoldersForSlots,
   releaseExpiredHolds,
+  extendHold,
+  update,
   findPage,
   count,
   duplicateKey,

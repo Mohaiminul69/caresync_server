@@ -11,6 +11,9 @@ const schema = z.object({
   BETTER_AUTH_URL: z.url().default('http://localhost:3000'),
   GOOGLE_CLIENT_ID: z.string().default(''),
   GOOGLE_CLIENT_SECRET: z.string().default(''),
+  // SSLCommerz sandbox store. Payments are refused until both are set.
+  SSLCZ_STORE_ID: z.string().default(''),
+  SSLCZ_STORE_PASSWORD: z.string().default(''),
 });
 
 const parsed = schema.safeParse(process.env);

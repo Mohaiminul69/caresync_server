@@ -2,6 +2,7 @@
 import { appointmentsCollection } from '../modules/appointment/appointment.model.ts';
 import { departmentsCollection } from '../modules/department/department.model.ts';
 import { doctorsCollection } from '../modules/doctor/doctor.model.ts';
+import { paymentsCollection } from '../modules/payment/payment.model.ts';
 import { reviewsCollection } from '../modules/review/review.model.ts';
 import { slotsCollection } from '../modules/slot/slot.model.ts';
 
@@ -24,5 +25,8 @@ export async function createIndexes() {
     appointmentsCollection.createIndex({ ref: 1 }, { unique: true }),
     appointmentsCollection.createIndex({ patientId: 1, date: -1 }),
     appointmentsCollection.createIndex({ slotId: 1, holdsSlot: 1 }),
+    paymentsCollection.createIndex({ tranId: 1 }, { unique: true }),
+    paymentsCollection.createIndex({ patientId: 1, createdAt: -1 }),
+    paymentsCollection.createIndex({ appointmentId: 1 }),
   ]);
 }
