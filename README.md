@@ -28,7 +28,7 @@ Each feature is a module under `src/modules/<name>/` with model, repository, ser
 - **Doctor search (C4).** `GET /api/doctors` filters by `department`, `minFee`/`maxFee`, `location`/`city`, `mode` and a `search` text query, sorts by rating, fee or experience, and pages with `.skip().limit()`.
 - **Doctor analytics (C1).** `GET /api/analytics/operator` uses `$match`/`$group`/`$project` pipelines to return revenue, monthly volume, average rating and growth.
 - **Payments.** SSLCommerz sandbox with success, fail, cancel and IPN handlers. Each payment stores the transaction id, booking ref, Paid/Unpaid status and a timestamp. Bookings are held as Pending until payment confirms them.
-- **AI assistant.** `POST /api/ai/chat` (signed-in users) calls Google Gemini with structured JSON output: urgency, department (limited to real departments), red flags and self-care. It returns top verified doctors with their next open slot. Emergencies are directed to 999. Limits: 20 messages an hour per user and 12 turns per chat. Without `GEMINI_API_KEY` it answers 503 and the rest of the API keeps working.
+- **AI assistant.** `POST /api/ai/chat` (signed-in users) calls Google Gemini with structured JSON output: urgency, department (limited to real departments), red flags and self-care. It returns top verified doctors with their next open slot. Emergencies are directed to 999. Answers are grounded in approved CareSync policy answers (`ai.faq.ts`, matched by keyword) and, when a patient asks about their own appointments, payments or prescriptions, in their records, which the server looks up and scopes to them (`ai.context.ts`). `POST /api/ai/chat/stream` streams the reply as it is written. Limits: 20 messages an hour per user and 12 turns per chat. Without `GEMINI_API_KEY` it answers 503 and the rest of the API keeps working.
 - **Serverless-friendly.** Nothing is kept in memory between requests. Rate limits and chats are stored in MongoDB.
 
 ## Endpoints (summary)
@@ -43,7 +43,7 @@ Each feature is a module under `src/modules/<name>/` with model, repository, ser
 | Payments | `POST /api/payments/init`, SSLCommerz `success`/`fail`/`cancel`/`ipn`, `GET /api/payments`, `GET /api/payments/:tranId` |
 | Analytics | `GET /api/analytics/operator` |
 | Admin | `overview`, `doctors` (status, badge), `users` (role, suspension), `departments`, `payments` (+ CSV export) |
-| AI | `GET /api/ai/status`, `POST /api/ai/chat`, `GET/DELETE /api/ai/chats/:id` |
+| AI | `GET /api/ai/status`, `POST /api/ai/chat`, `POST /api/ai/chat/stream` (NDJSON stream), `GET/DELETE /api/ai/chats/:id` |
 | Tickets | `POST /api/tickets` (public), admin `GET /api/tickets`, `PATCH /api/tickets/:id/status` |
 | Profile | `GET/PATCH /api/profile`, `POST /api/profile/avatar` (ImgBB) |
 | Saved doctors | `GET /api/saved-doctors`, `GET /ids`, `PUT/DELETE /:doctorId` (patients) |
