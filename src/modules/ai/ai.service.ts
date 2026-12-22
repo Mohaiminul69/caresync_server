@@ -17,8 +17,8 @@ const CALLS_PER_HOUR = 20;
 const client = env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: env.GEMINI_API_KEY }) : null;
 /** Tried in order; free-tier models are often busy, so a spare keeps the assistant answering. */
 const MODELS = [...new Set([env.GEMINI_MODEL, ...env.GEMINI_FALLBACK_MODELS.split(',').map((m) => m.trim()).filter(Boolean)])];
-/** Errors worth retrying on another model: rate limit, server error, overloaded, deadline. */
-const RETRYABLE = new Set([429, 500, 503, 504]);
+/** Errors worth retrying on another model: model retired (404), rate limit, server error, overloaded, deadline. */
+const RETRYABLE = new Set([404, 429, 500, 503, 504]);
 
 function answerSchema(slugs: [string, ...string[]]) {
   return z.object({
@@ -59,9 +59,9 @@ async function askModel(history: AiMessage[]) {
           // Structured output: the reply must match the schema, so the department is always a real one.
           responseMimeType: 'application/json',
           responseJsonSchema: jsonSchema,
-          temperature: 0.3,
-          // Triage needs little reasoning; deep thinking only adds delay. Gemini 2.x takes a budget instead of a level.
-          thinkingConfig: model.startsWith('gemini-2.') ? { thinkingBudget: 0 } : { thinkingLevel: ThinkingLevel.LOW },
+          temperature: 0.6,
+          // A little thinking improves judgement; more only adds delay. Gemini 2.x takes a budget instead of a level.
+          thinkingConfig: model.startsWith('gemini-2.') ? { thinkingBudget: 512 } : { thinkingLevel: ThinkingLevel.LOW },
           // Also sent to Google as the server-side deadline, so a stuck model gives way to the next one.
           httpOptions: { timeout: 25_000 },
         },
