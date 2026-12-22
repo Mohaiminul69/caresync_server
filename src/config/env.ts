@@ -16,7 +16,9 @@ const schema = z.object({
   SSLCZ_STORE_PASSWORD: z.string().default(''),
   // AI assistant (Google Gemini). Without a key the assistant answers 503 and the rest of the API works.
   GEMINI_API_KEY: z.string().default(''),
-  GEMINI_MODEL: z.string().default('gemini-3.8-flash'),
+  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
+  // Comma-separated models to try when the main one is busy.
+  GEMINI_FALLBACK_MODELS: z.string().default('gemini-2.5-flash-lite,gemini-3.5-flash'),
   // ImgBB key for profile photo uploads. Without it users can still paste an image URL.
   IMGBB_API_KEY: z.string().default(''),
 });

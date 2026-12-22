@@ -1,4 +1,4 @@
-import { ApiError, GoogleGenAI } from '@google/genai';
+import { ApiError, GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { env } from '../../config/env.ts';
@@ -15,6 +15,10 @@ const MAX_USER_TURNS = 12;
 const CALLS_PER_HOUR = 20;
 
 const client = env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: env.GEMINI_API_KEY }) : null;
+/** Tried in order; free-tier models are often busy, so a spare keeps the assistant answering. */
+const MODELS = [...new Set([env.GEMINI_MODEL, ...env.GEMINI_FALLBACK_MODELS.split(',').map((m) => m.trim()).filter(Boolean)])];
+/** Errors worth retrying on another model: rate limit, server error, overloaded, deadline. */
+const RETRYABLE = new Set([429, 500, 503, 504]);
 
 function answerSchema(slugs: [string, ...string[]]) {
   return z.object({
@@ -43,33 +47,44 @@ async function askModel(history: AiMessage[]) {
   const jsonSchema: Record<string, unknown> = { ...z.toJSONSchema(schema) };
   delete jsonSchema.$schema;
 
-  try {
-    const response = await client.models.generateContent({
-      model: env.GEMINI_MODEL,
-      // Gemini calls the assistant's turns "model".
-      contents: history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-      config: {
-        systemInstruction: systemPrompt(departments),
-        // Structured output: the reply must match the schema, so the department is always a real one.
-        responseMimeType: 'application/json',
-        responseJsonSchema: jsonSchema,
-        temperature: 0.3,
-        httpOptions: { timeout: 60_000 },
-      },
-    });
-    const parsed = schema.safeParse(JSON.parse(response.text ?? 'null'));
-    return parsed.success ? parsed.data : null;
-  } catch (err) {
-    if (err instanceof SyntaxError) return null;
-    if (err instanceof ApiError) {
-      console.error('Gemini API error', err.status, err.message);
-      if (err.status === 429) {
-        throw new HttpError(503, 'AI_BUSY', 'The assistant is busy. Please try again in a minute.');
+  let lastError: unknown;
+  for (const model of MODELS) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        // Gemini calls the assistant's turns "model".
+        contents: history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+        config: {
+          systemInstruction: systemPrompt(departments),
+          // Structured output: the reply must match the schema, so the department is always a real one.
+          responseMimeType: 'application/json',
+          responseJsonSchema: jsonSchema,
+          temperature: 0.3,
+          // Triage needs little reasoning; deep thinking only adds delay. Gemini 2.x takes a budget instead of a level.
+          thinkingConfig: model.startsWith('gemini-2.') ? { thinkingBudget: 0 } : { thinkingLevel: ThinkingLevel.LOW },
+          // Also sent to Google as the server-side deadline, so a stuck model gives way to the next one.
+          httpOptions: { timeout: 25_000 },
+        },
+      });
+      const parsed = schema.safeParse(JSON.parse(response.text ?? 'null'));
+      return parsed.success ? parsed.data : null;
+    } catch (err) {
+      if (err instanceof SyntaxError) return null;
+      if (err instanceof ApiError && RETRYABLE.has(err.status)) {
+        // Busy, rate limited or too slow: try the next model.
+        console.warn(`Gemini ${model} unavailable (${err.status}), trying the next model`);
+        lastError = err;
+        continue;
       }
-      throw new HttpError(502, 'AI_UNAVAILABLE', 'The assistant could not answer right now. Please try again.');
+      if (err instanceof ApiError) {
+        console.error('Gemini API error', err.status, err.message);
+        throw new HttpError(502, 'AI_UNAVAILABLE', 'The assistant could not answer right now. Please try again.');
+      }
+      throw err;
     }
-    throw err;
   }
+  console.error('All Gemini models unavailable', lastError instanceof ApiError ? lastError.message : lastError);
+  throw new HttpError(503, 'AI_BUSY', 'The assistant is busy. Please try again in a minute.');
 }
 
 /** Up to three verified doctors from the department, with their next open slot. */

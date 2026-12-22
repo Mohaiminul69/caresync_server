@@ -69,7 +69,7 @@ npm run dev             # http://localhost:5000
 | `CLIENT_URL` | yes | Client origin for CORS and payment redirects |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional | Google sign-in |
 | `SSLCZ_STORE_ID`, `SSLCZ_STORE_PASSWORD` | for payments | SSLCommerz **sandbox** store |
-| `GEMINI_API_KEY` | for AI | Google AI Studio key (free tier); `GEMINI_MODEL` defaults to `gemini-3.8-flash` |
+| `GEMINI_API_KEY` | for AI | Google AI Studio key (free tier); `GEMINI_MODEL` defaults to `gemini-2.5-flash`, with `GEMINI_FALLBACK_MODELS` tried when it is busy |
 | `IMGBB_API_KEY` | optional | Profile photo uploads; without it users paste an image link |
 
 ## Scripts
