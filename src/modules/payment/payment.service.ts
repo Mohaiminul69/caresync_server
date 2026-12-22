@@ -215,9 +215,12 @@ const getByTranId = async (user: AuthUser, tranId: string) => {
   const allowed = payment && (user.role === 'admin' || payment.patientId === user.id);
   if (!allowed) throw new HttpError(404, 'PAYMENT_NOT_FOUND', 'This payment could not be found.');
   const appointment = await appointmentRepository.findById(payment.appointmentId);
+  // The receipt shows the doctor's BMDC registration number.
+  const doctor = appointment ? await doctorRepository.findById(appointment.doctorId) : null;
   return {
     payment: toPaymentView(payment),
     appointment: appointment ? toAppointmentView(appointment, user.role) : null,
+    doctorBmdcReg: doctor?.bmdcReg ?? null,
   };
 };
 
