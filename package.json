@@ -15,6 +15,7 @@
     "seed:appointments": "tsx src/scripts/seed-appointments.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
     "better-auth": "^1.7.31",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

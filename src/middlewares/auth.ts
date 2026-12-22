@@ -70,3 +70,13 @@ export function requireRole(...roles: Role[]) {
     next();
   };
 }
+
+/** Sets req.user when a valid token is sent; anonymous requests and bad tokens pass through. */
+export async function optionalAuth(req: Request, res: Response, next: NextFunction) {
+  if (req.headers.authorization) {
+    await requireAuth()(req, res, () => {}).catch(() => {
+      req.user = undefined;
+    });
+  }
+  next();
+}

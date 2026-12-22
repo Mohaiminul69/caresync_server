@@ -40,6 +40,13 @@ export function errorHandler(
     return;
   }
 
+  if (err instanceof Error && 'type' in err && err.type === 'entity.too.large') {
+    res.status(413).json({
+      error: { code: 'PAYLOAD_TOO_LARGE', message: 'The upload is too large.' },
+    });
+    return;
+  }
+
   console.error(err);
   res.status(500).json({
     error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },

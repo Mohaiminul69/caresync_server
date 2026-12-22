@@ -19,6 +19,8 @@ app.use('/api', async (_req, _res, next) => {
 // Better Auth reads the raw body, so it goes before the JSON parser.
 app.all('/api/auth/{*any}', toNodeHandler(auth));
 
+// Photo uploads arrive as base64 JSON, so only that route gets a larger limit.
+app.post('/api/profile/avatar', express.json({ limit: '3mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
