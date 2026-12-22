@@ -20,6 +20,8 @@ export interface Appointment {
   patientEmail: string;
   doctorName: string;
   doctorSlug: string;
+  /** Department slug of the doctor, e.g. "cardiology". */
+  department: string;
   clinic: { name: string; address: string };
   date: string;
   startTime: string;

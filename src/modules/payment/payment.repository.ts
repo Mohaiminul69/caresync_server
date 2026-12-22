@@ -18,9 +18,12 @@ const finish = (tranId: string, status: Exclude<PaymentStatus, 'initiated'>, fie
     { $set: { ...fields, status, updatedAt: new Date() } }
   );
 
+const markRefundDue = (tranId: string) =>
+  paymentsCollection.updateOne({ tranId }, { $set: { refundDue: true, updatedAt: new Date() } });
+
 const findPage = (filter: Filter<Payment>, skip: number, limit: number) =>
   paymentsCollection.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).toArray();
 
 const count = (filter: Filter<Payment>) => paymentsCollection.countDocuments(filter);
 
-export default { insert, findByTranId, countForAppointment, finish, findPage, count };
+export default { insert, findByTranId, countForAppointment, finish, markRefundDue, findPage, count };

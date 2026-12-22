@@ -14,6 +14,9 @@ export interface Payment {
   ref: string;
   patientId: string;
   doctorId: ObjectId;
+  doctorName: string;
+  /** Paid, but the slot went to someone else: the patient is owed a refund. */
+  refundDue?: boolean;
   amount: number;
   currency: 'BDT';
   status: PaymentStatus;

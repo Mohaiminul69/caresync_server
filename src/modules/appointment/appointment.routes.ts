@@ -9,4 +9,7 @@ appointmentRouter.use(requireAuth());
 // Only patients book (403 for doctors and admins).
 appointmentRouter.post('/', requireRole('user'), appointmentController.create);
 appointmentRouter.get('/', appointmentController.list);
+// Before /:id so "stats" is not read as an id.
+appointmentRouter.get('/stats', appointmentController.stats);
+appointmentRouter.patch('/:id/cancel', requireRole('user'), appointmentController.cancel);
 appointmentRouter.get('/:id', appointmentController.getById);

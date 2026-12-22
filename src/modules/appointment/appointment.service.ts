@@ -50,6 +50,7 @@ const create = async (user: AuthUser, input: { slotId: string; reason: string })
     patientEmail: user.email,
     doctorName: doctor.name,
     doctorSlug: doctor.slug,
+    department: doctor.department,
     clinic: doctor.clinic,
     date: slot.date,
     startTime: slot.startTime,
@@ -105,11 +106,14 @@ async function scopeFor(user: AuthUser): Promise<Filter<Appointment>> {
 
 const list = async (
   user: AuthUser,
-  q: { status?: AppointmentStatus; page: number; limit: number }
+  q: { statuses: AppointmentStatus[]; page: number; limit: number }
 ) => {
   const scope = await scopeFor(user);
   await appointmentRepository.releaseExpiredHolds(scope);
-  const filter: Filter<Appointment> = { ...scope, ...(q.status && { status: q.status }) };
+  const filter: Filter<Appointment> = {
+    ...scope,
+    ...(q.statuses.length > 0 && { status: { $in: q.statuses } }),
+  };
   const [items, total] = await Promise.all([
     appointmentRepository.findPage(filter, (q.page - 1) * q.limit, q.limit),
     appointmentRepository.count(filter),
@@ -135,4 +139,38 @@ const getById = async (user: AuthUser, id: string) => {
   return toAppointmentView(appointment, user.role);
 };
 
-export default { create, list, getById };
+/** Patients cancel their own unpaid, pending booking; the slot is freed at once. */
+const cancel = async (user: AuthUser, id: string) => {
+  const appointment = ObjectId.isValid(id) ? await appointmentRepository.findById(new ObjectId(id)) : null;
+  if (!appointment || appointment.patientId !== user.id) {
+    throw new HttpError(404, 'APPOINTMENT_NOT_FOUND', 'This appointment could not be found.');
+  }
+  if (appointment.status !== 'pending' || appointment.paymentStatus !== 'unpaid') {
+    throw new HttpError(409, 'NOT_CANCELLABLE', 'Only pending, unpaid appointments can be cancelled here.');
+  }
+  const cancelled = await appointmentRepository.cancelPending(appointment._id!, 'Cancelled by the patient.');
+  if (!cancelled) {
+    // A payment confirmed it a moment ago.
+    throw new HttpError(409, 'NOT_CANCELLABLE', 'This appointment was just confirmed and can no longer be cancelled here.');
+  }
+  return toAppointmentView({ ...appointment, ...cancelled }, user.role);
+};
+
+/** Counts for the dashboard cards. */
+const stats = async (user: AuthUser) => {
+  const scope = await scopeFor(user);
+  await appointmentRepository.releaseExpiredHolds(scope);
+  const [byStatus, paid] = await Promise.all([
+    appointmentRepository.countByStatus(scope),
+    appointmentRepository.totalPaid(scope),
+  ]);
+  const n = (s: AppointmentStatus) => byStatus.find((b) => b._id === s)?.count ?? 0;
+  return {
+    upcoming: n('pending') + n('confirmed') + n('in-progress'),
+    completed: n('completed'),
+    cancelled: n('cancelled'),
+    totalPaid: paid,
+  };
+};
+
+export default { create, list, getById, cancel, stats };

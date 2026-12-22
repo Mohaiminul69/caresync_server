@@ -49,6 +49,35 @@ const extendHold = async (id: ObjectId, until: Date) =>
 const update = (id: ObjectId, fields: Partial<Appointment>) =>
   appointmentsCollection.updateOne({ _id: id }, { $set: { ...fields, updatedAt: new Date() } });
 
+/** Cancels only if still pending and unpaid; returns the changed fields, or null. */
+const cancelPending = async (id: ObjectId, reason: string) => {
+  const fields = { status: 'cancelled' as const, holdsSlot: false, cancelReason: reason, updatedAt: new Date() };
+  const { matchedCount } = await appointmentsCollection.updateOne(
+    { _id: id, status: 'pending', paymentStatus: 'unpaid' },
+    { $set: fields }
+  );
+  return matchedCount === 1 ? fields : null;
+};
+
+const countByStatus = (filter: Filter<Appointment>) =>
+  appointmentsCollection
+    .aggregate<{ _id: string; count: number }>([
+      { $match: filter },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ])
+    .toArray();
+
+/** Sum of amounts actually paid (refund cases included: the money was taken). */
+const totalPaid = async (filter: Filter<Appointment>) => {
+  const [row] = await appointmentsCollection
+    .aggregate<{ total: number }>([
+      { $match: { ...filter, paymentStatus: 'paid' } },
+      { $group: { _id: null, total: { $sum: '$total' } } },
+    ])
+    .toArray();
+  return row?.total ?? 0;
+};
+
 const findPage = (filter: Filter<Appointment>, skip: number, limit: number) =>
   appointmentsCollection
     .find(filter)
@@ -73,6 +102,9 @@ export default {
   findHoldersForSlots,
   releaseExpiredHolds,
   extendHold,
+  cancelPending,
+  countByStatus,
+  totalPaid,
   update,
   findPage,
   count,

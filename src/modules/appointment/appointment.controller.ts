@@ -12,7 +12,12 @@ const createSchema = z
   .strict();
 
 const listSchema = z.object({
-  status: z.enum(APPOINTMENT_STATUSES).optional(),
+  // One status or several, comma separated: ?status=pending,confirmed
+  status: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.split(',').map((s) => s.trim()) : []))
+    .pipe(z.array(z.enum(APPOINTMENT_STATUSES)).max(5)),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
@@ -23,11 +28,20 @@ const create = async (req: Request, res: Response) => {
 };
 
 const list = async (req: Request, res: Response) => {
-  res.json(await appointmentService.list(req.user!, parse(listSchema, req.query)));
+  const { status, ...rest } = parse(listSchema, req.query);
+  res.json(await appointmentService.list(req.user!, { ...rest, statuses: status }));
+};
+
+const stats = async (req: Request, res: Response) => {
+  res.json({ data: await appointmentService.stats(req.user!) });
+};
+
+const cancel = async (req: Request<{ id: string }>, res: Response) => {
+  res.json({ data: await appointmentService.cancel(req.user!, req.params.id) });
 };
 
 const getById = async (req: Request<{ id: string }>, res: Response) => {
   res.json({ data: await appointmentService.getById(req.user!, req.params.id) });
 };
 
-export default { create, list, getById };
+export default { create, list, getById, stats, cancel };

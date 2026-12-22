@@ -22,12 +22,14 @@ export function toPaymentView(p: Payment) {
     tranId: p.tranId,
     ref: p.ref,
     appointmentId: p.appointmentId.toHexString(),
+    doctorName: p.doctorName,
     amount: p.amount,
     currency: p.currency,
     status: p.status,
     method: p.method,
     failReason: p.failReason,
     paidAt: p.paidAt,
+    refundDue: p.refundDue ?? false,
     createdAt: p.createdAt,
   };
 }
@@ -66,6 +68,7 @@ const init = async (user: AuthUser, appointmentId: string) => {
     ref: appointment.ref,
     patientId: user.id,
     doctorId: appointment.doctorId,
+    doctorName: appointment.doctorName,
     amount: appointment.total,
     currency: 'BDT',
     status: 'initiated',
@@ -108,6 +111,7 @@ async function confirmAppointment(appointment: Appointment, payment: Payment, pa
         paidAt,
         cancelReason: 'The slot was taken before your payment completed. A full refund will be issued.',
       });
+      await paymentRepository.markRefundDue(payment.tranId);
       return;
     }
   }
@@ -190,7 +194,11 @@ async function scopeFor(user: AuthUser): Promise<Filter<Payment>> {
 }
 
 const list = async (user: AuthUser, q: { status?: PaymentStatus; page: number; limit: number }) => {
-  const filter: Filter<Payment> = { ...(await scopeFor(user)), ...(q.status && { status: q.status }) };
+  // Abandoned checkouts ("initiated") are noise in a history list unless asked for.
+  const filter: Filter<Payment> = {
+    ...(await scopeFor(user)),
+    status: q.status ?? { $ne: 'initiated' },
+  };
   const [items, total] = await Promise.all([
     paymentRepository.findPage(filter, (q.page - 1) * q.limit, q.limit),
     paymentRepository.count(filter),
