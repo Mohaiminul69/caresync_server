@@ -6,6 +6,11 @@ const schema = z.object({
   CLIENT_URL: z.url().default('http://localhost:3000'),
   MONGODB_URI: z.string().regex(/^mongodb(\+srv)?:\/\//, 'must be a MongoDB connection string'),
   DB_NAME: z.string().min(1).default('caresync'),
+  BETTER_AUTH_SECRET: z.string().min(32, 'must be at least 32 characters'),
+  // The site users sign in on. Auth runs here but is reached through the client's /api proxy.
+  BETTER_AUTH_URL: z.url().default('http://localhost:3000'),
+  GOOGLE_CLIENT_ID: z.string().default(''),
+  GOOGLE_CLIENT_SECRET: z.string().default(''),
 });
 
 const parsed = schema.safeParse(process.env);

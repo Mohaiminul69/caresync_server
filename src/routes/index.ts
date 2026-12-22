@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../config/db.ts';
 import { HttpError } from '../lib/http-error.ts';
+import { requireAuth } from '../middlewares/auth.ts';
 
 const router = Router();
 
@@ -11,6 +12,10 @@ router.get('/health', async (_req, res) => {
     throw new HttpError(503, 'DATABASE_UNAVAILABLE', 'The database is not reachable.');
   }
   res.json({ status: 'ok' });
+});
+
+router.get('/me', requireAuth(), (req, res) => {
+  res.json({ user: req.user });
 });
 
 export default router;
