@@ -10,6 +10,7 @@ import {
   PLATFORM_FEE,
   type Appointment,
   type AppointmentStatus,
+  type Medicine,
 } from './appointment.model.ts';
 import { toAppointmentView } from './appointment.presenter.ts';
 import appointmentRepository from './appointment.repository.ts';
@@ -106,16 +107,17 @@ async function scopeFor(user: AuthUser): Promise<Filter<Appointment>> {
 
 const list = async (
   user: AuthUser,
-  q: { statuses: AppointmentStatus[]; page: number; limit: number }
+  q: { statuses: AppointmentStatus[]; date?: string; page: number; limit: number }
 ) => {
   const scope = await scopeFor(user);
   await appointmentRepository.releaseExpiredHolds(scope);
   const filter: Filter<Appointment> = {
     ...scope,
     ...(q.statuses.length > 0 && { status: { $in: q.statuses } }),
+    ...(q.date && { date: q.date }),
   };
   const [items, total] = await Promise.all([
-    appointmentRepository.findPage(filter, (q.page - 1) * q.limit, q.limit),
+    appointmentRepository.findPage(filter, (q.page - 1) * q.limit, q.limit, Boolean(q.date)),
     appointmentRepository.count(filter),
   ]);
   return {
@@ -173,4 +175,105 @@ const stats = async (user: AuthUser) => {
   };
 };
 
-export default { create, list, getById, cancel, stats };
+/** The doctor's own appointment, or 404. */
+async function findOwnAsDoctor(user: AuthUser, id: string) {
+  const scope = await scopeFor(user);
+  const appointment = ObjectId.isValid(id) ? await appointmentRepository.findById(new ObjectId(id)) : null;
+  if (!appointment || !('doctorId' in scope) || !appointment.doctorId.equals(scope.doctorId as ObjectId)) {
+    throw new HttpError(404, 'APPOINTMENT_NOT_FOUND', 'This appointment could not be found.');
+  }
+  return appointment;
+}
+
+// Doctor workflow: confirmed (paid, waiting) -> in-progress -> completed.
+// Stepping back from in-progress is allowed in case it was clicked by mistake.
+const NEXT: Partial<Record<AppointmentStatus, AppointmentStatus[]>> = {
+  confirmed: ['in-progress'],
+  'in-progress': ['completed', 'confirmed'],
+};
+
+const updateStatus = async (user: AuthUser, id: string, status: AppointmentStatus) => {
+  const appointment = await findOwnAsDoctor(user, id);
+  if (!NEXT[appointment.status]?.includes(status)) {
+    throw new HttpError(409, 'INVALID_STATUS_CHANGE', `A ${appointment.status} appointment cannot move to ${status}.`);
+  }
+  const fields: Partial<Appointment> = { status, updatedAt: new Date() };
+  if (status !== 'confirmed') fields.attended = true;
+  await appointmentRepository.update(appointment._id!, fields);
+  return toAppointmentView({ ...appointment, ...fields }, user.role);
+};
+
+const setAttendance = async (user: AuthUser, id: string, attended: boolean) => {
+  const appointment = await findOwnAsDoctor(user, id);
+  // Free to toggle while waiting; once the consultation started the patient clearly came.
+  const started = appointment.status === 'in-progress' || appointment.status === 'completed';
+  if (appointment.status !== 'confirmed' && !(started && attended)) {
+    throw new HttpError(409, 'ATTENDANCE_LOCKED', 'Attendance can only be changed for paid appointments that have not started.');
+  }
+  const fields = { attended, updatedAt: new Date() };
+  await appointmentRepository.update(appointment._id!, fields);
+  return toAppointmentView({ ...appointment, ...fields }, user.role);
+};
+
+type PrescriptionInput = {
+  diagnosis: string;
+  medicines: Medicine[];
+  advice: string;
+  followUpDate: string | null;
+  notes: string;
+  issue: boolean;
+};
+
+/** Save a draft, or issue it (which completes the appointment). */
+const savePrescription = async (user: AuthUser, id: string, input: PrescriptionInput) => {
+  const appointment = await findOwnAsDoctor(user, id);
+  if (appointment.status !== 'in-progress' && appointment.status !== 'completed') {
+    throw new HttpError(409, 'NOT_IN_CONSULTATION', 'Start the consultation (In-Progress) before writing a prescription.');
+  }
+  if (input.issue && (!input.diagnosis || input.medicines.length === 0)) {
+    throw new HttpError(400, 'VALIDATION_ERROR', 'Add a diagnosis and at least one medicine before issuing.');
+  }
+  if (input.followUpDate && input.followUpDate <= appointment.date) {
+    throw new HttpError(400, 'VALIDATION_ERROR', 'The follow-up date must be after this appointment.');
+  }
+  const now = new Date();
+  const issuedAt = input.issue ? (appointment.prescription?.issuedAt ?? now) : (appointment.prescription?.issuedAt ?? null);
+  const fields: Partial<Appointment> = {
+    prescription: {
+      diagnosis: input.diagnosis,
+      medicines: input.medicines,
+      advice: input.advice,
+      followUpDate: input.followUpDate,
+      issuedAt,
+      updatedAt: now,
+    },
+    doctorNotes: input.notes,
+    updatedAt: now,
+    ...(input.issue && { status: 'completed' as const, attended: true }),
+  };
+  await appointmentRepository.update(appointment._id!, fields);
+  return toAppointmentView({ ...appointment, ...fields }, user.role);
+};
+
+/** The patient's earlier visits with this doctor. */
+const history = async (user: AuthUser, id: string) => {
+  const appointment = await findOwnAsDoctor(user, id);
+  const visits = await appointmentRepository.findHistory(appointment.doctorId, appointment.patientId, {
+    id: appointment._id!,
+    date: appointment.date,
+  });
+  return visits.map((v) => ({
+    id: v._id!.toHexString(),
+    ref: v.ref,
+    date: v.date,
+    startTime: v.startTime,
+    mode: v.mode,
+    status: v.status,
+    reason: v.reason,
+    attended: v.attended ?? false,
+    diagnosis: v.prescription?.diagnosis ?? null,
+    medicines: v.prescription?.medicines.map((m) => m.name) ?? [],
+  }));
+};
+
+export default { create, list, getById, cancel, stats, updateStatus, setAttendance, savePrescription, history };

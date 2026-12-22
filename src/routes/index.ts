@@ -4,6 +4,7 @@ import { HttpError } from '../lib/http-error.ts';
 import { requireAuth } from '../middlewares/auth.ts';
 import { departmentRouter } from '../modules/department/department.routes.ts';
 import { doctorRouter } from '../modules/doctor/doctor.routes.ts';
+import { analyticsRouter } from '../modules/analytics/analytics.routes.ts';
 import { appointmentRouter } from '../modules/appointment/appointment.routes.ts';
 import { paymentRouter } from '../modules/payment/payment.routes.ts';
 import { slotRouter } from '../modules/slot/slot.routes.ts';
@@ -29,6 +30,7 @@ router.use('/departments', departmentRouter);
 router.use('/doctors', doctorRouter);
 router.use('/slots', slotRouter);
 router.use('/appointments', appointmentRouter);
+router.use('/analytics', analyticsRouter);
 router.use('/payments', paymentRouter);
 
 export default router;

@@ -21,7 +21,11 @@ export function toAppointmentView(a: Appointment, viewer: Role) {
     cancelReason: a.cancelReason ?? null,
     transactionId: a.transactionId ?? null,
     paidAt: a.paidAt ?? null,
+    attended: a.attended ?? false,
+    // Patients see a prescription only once it is issued; doctors also see drafts.
+    prescription: a.prescription && (viewer !== 'user' || a.prescription.issuedAt) ? a.prescription : null,
     createdAt: a.createdAt,
+    ...(viewer !== 'user' && { doctorNotes: a.doctorNotes ?? '' }),
     // Patient details only for the doctor and admins.
     ...(viewer !== 'user' && { patient: { id: a.patientId, name: a.patientName, email: a.patientEmail } }),
   };

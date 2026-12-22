@@ -9,6 +9,25 @@ export const PLATFORM_FEE = 50;
 /** How long an unpaid booking holds its slot. */
 export const HOLD_MINUTES = 10;
 
+export interface Medicine {
+  name: string;
+  /** e.g. "1 + 0 + 1" */
+  dose: string;
+  /** e.g. "After meal" */
+  when: string;
+  duration: string;
+}
+
+export interface Prescription {
+  diagnosis: string;
+  medicines: Medicine[];
+  advice: string;
+  followUpDate: string | null;
+  /** Null while it is a draft; patients only see issued prescriptions. */
+  issuedAt: Date | null;
+  updatedAt: Date;
+}
+
 export interface Appointment {
   _id?: ObjectId;
   /** Human booking reference, e.g. CS-2412-0473. */
@@ -45,6 +64,13 @@ export interface Appointment {
   /** SSLCommerz transaction id of the payment that confirmed this booking. */
   transactionId?: string | null;
   paidAt?: Date | null;
+  /** Set by the doctor when the patient shows up (or joins the call). */
+  attended?: boolean;
+  prescription?: Prescription;
+  /** Consultation notes, private to the doctor. */
+  doctorNotes?: string;
+  /** Demo data from npm run seed:appointments. */
+  seeded?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -78,10 +78,18 @@ const totalPaid = async (filter: Filter<Appointment>) => {
   return row?.total ?? 0;
 };
 
-const findPage = (filter: Filter<Appointment>, skip: number, limit: number) =>
+/** Earlier visits of one patient with one doctor, newest first. */
+const findHistory = (doctorId: ObjectId, patientId: string, before: { id: ObjectId; date: string }) =>
+  appointmentsCollection
+    .find({ doctorId, patientId, _id: { $ne: before.id }, date: { $lte: before.date }, status: { $ne: 'pending' } })
+    .sort({ date: -1, startTime: -1 })
+    .limit(10)
+    .toArray();
+
+const findPage = (filter: Filter<Appointment>, skip: number, limit: number, oldestFirst = false) =>
   appointmentsCollection
     .find(filter)
-    .sort({ date: -1, startTime: -1, _id: -1 })
+    .sort(oldestFirst ? { startTime: 1, _id: 1 } : { date: -1, startTime: -1, _id: -1 })
     .skip(skip)
     .limit(limit)
     .toArray();
@@ -107,6 +115,7 @@ export default {
   totalPaid,
   update,
   findPage,
+  findHistory,
   count,
   duplicateKey,
 };

@@ -17,6 +17,8 @@ export interface Payment {
   doctorName: string;
   /** Paid, but the slot went to someone else: the patient is owed a refund. */
   refundDue?: boolean;
+  /** Demo data from npm run seed:appointments. */
+  seeded?: boolean;
   amount: number;
   currency: 'BDT';
   status: PaymentStatus;
