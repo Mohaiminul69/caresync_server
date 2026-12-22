@@ -6,7 +6,7 @@ import { parse } from '../../lib/validate.ts';
 import { rangeSchema } from '../slot/slot.controller.ts';
 import slotService, { getOwnDoctor } from '../slot/slot.service.ts';
 import { toPublicDoctor } from './doctor.presenter.ts';
-import { CONSULT_MODES, type ConsultMode } from './doctor.model.ts';
+import { CONSULT_MODES, type ConsultMode, type Doctor } from './doctor.model.ts';
 import doctorService, { DOCTOR_SORTS } from './doctor.service.ts';
 
 // GET forms send empty strings for untouched fields: treat them as missing.
@@ -74,9 +74,56 @@ const availability = async (req: Request<{ slug: string }>, res: Response) => {
 };
 
 /** The logged-in doctor's own profile, whatever its status. */
+const ownView = (doctor: Doctor) => ({
+  ...toPublicDoctor(doctor),
+  status: doctor.status,
+  statusNote: doctor.statusNote ?? '',
+  documents: doctor.documents ?? [],
+});
+
 const me = async (req: Request, res: Response) => {
-  const doctor = await getOwnDoctor(req.user!.id);
-  res.json({ data: { ...toPublicDoctor(doctor), status: doctor.status } });
+  res.json({ data: ownView(await getOwnDoctor(req.user!.id)) });
 };
 
-export default { search, getBySlug, availability, me };
+const str = (min: number, max: number, message: string) =>
+  z.string({ error: message }).trim().min(min, message).max(max);
+const documentsSchema = z
+  .array(
+    z.object({
+      label: str(2, 60, 'Name each document, e.g. "BMDC registration".'),
+      url: z.url({ protocol: /^https?$/, message: 'Each document needs a valid http(s) link.' }).max(500),
+    })
+  )
+  .min(1, 'Add your BMDC registration document.')
+  .max(6, 'Up to 6 documents.');
+
+const applySchema = z
+  .object({
+    department: str(2, 40, 'Pick a department.'),
+    specialty: str(3, 60, 'Add your specialty, e.g. Cardiologist.'),
+    degrees: str(4, 200, 'List your degrees.'),
+    bmdcReg: z.string().trim().regex(/^[AD]-\d{4,6}$/, 'BMDC registration looks like A-12345.'),
+    experienceYears: z.coerce.number().int().min(0).max(60),
+    city: str(2, 40, 'Add your city.'),
+    area: str(2, 60, 'Add your area.'),
+    clinicName: str(3, 100, 'Add your clinic or hospital.'),
+    clinicAddress: str(5, 200, 'Add the clinic address.'),
+    fee: z.coerce.number().int().min(100, 'Fee must be at least ৳100.').max(20000),
+    modes: z.array(z.enum(CONSULT_MODES)).min(1, 'Pick at least one consultation mode.').transform((m) => [...new Set(m)]),
+    bio: str(20, 1000, 'Write a short bio (at least 20 characters).'),
+    documents: documentsSchema,
+  })
+  .strict();
+
+const apply = async (req: Request, res: Response) => {
+  const doctor = await doctorService.apply(req.user!, parse(applySchema, req.body ?? {}));
+  res.status(201).json({ data: ownView(doctor) });
+};
+
+const updateDocuments = async (req: Request, res: Response) => {
+  const { documents } = parse(z.object({ documents: documentsSchema }).strict(), req.body ?? {});
+  const doctor = await doctorService.updateDocuments(await getOwnDoctor(req.user!.id), documents);
+  res.json({ data: ownView(doctor) });
+};
+
+export default { search, getBySlug, availability, me, apply, updateDocuments };

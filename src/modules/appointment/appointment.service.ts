@@ -107,7 +107,7 @@ async function scopeFor(user: AuthUser): Promise<Filter<Appointment>> {
 
 const list = async (
   user: AuthUser,
-  q: { statuses: AppointmentStatus[]; date?: string; page: number; limit: number }
+  q: { statuses: AppointmentStatus[]; date?: string; search?: string; page: number; limit: number }
 ) => {
   const scope = await scopeFor(user);
   await appointmentRepository.releaseExpiredHolds(scope);
@@ -116,6 +116,10 @@ const list = async (
     ...(q.statuses.length > 0 && { status: { $in: q.statuses } }),
     ...(q.date && { date: q.date }),
   };
+  if (q.search) {
+    const re = new RegExp(q.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    filter.$or = [{ ref: re }, { patientName: re }, { doctorName: re }];
+  }
   const [items, total] = await Promise.all([
     appointmentRepository.findPage(filter, (q.page - 1) * q.limit, q.limit, Boolean(q.date)),
     appointmentRepository.count(filter),

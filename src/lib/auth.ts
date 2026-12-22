@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { jwt } from 'better-auth/plugins';
+import { ObjectId } from 'mongodb';
 import { client, db } from '../config/db.ts';
 import { env } from '../config/env.ts';
 
@@ -35,6 +36,8 @@ export const auth = betterAuth({
   user: {
     additionalFields: {
       role: { type: 'string', required: false, defaultValue: 'user', input: true },
+      // Set by admins only (input: false keeps it out of sign-up and update-user).
+      suspended: { type: 'boolean', required: false, defaultValue: false, input: false },
     },
   },
   databaseHooks: {
@@ -46,6 +49,19 @@ export const auth = betterAuth({
             throw new APIError('BAD_REQUEST', { message: 'Choose patient or doctor as your role.' });
           }
           return { data: { ...user, role } };
+        },
+      },
+    },
+    session: {
+      create: {
+        // Covers email and Google sign-in alike.
+        before: async (session) => {
+          const user = ObjectId.isValid(session.userId)
+            ? await db.collection('user').findOne({ _id: new ObjectId(session.userId) }, { projection: { suspended: 1 } })
+            : null;
+          if (user?.suspended) {
+            throw new APIError('FORBIDDEN', { message: 'This account is suspended. Please contact CareSync support.' });
+          }
         },
       },
     },

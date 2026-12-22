@@ -1,6 +1,9 @@
+import { randomInt } from 'node:crypto';
 import type { Filter, Sort } from 'mongodb';
 import { HttpError } from '../../lib/http-error.ts';
-import type { ConsultMode, Doctor } from './doctor.model.ts';
+import type { AuthUser } from '../../middlewares/auth.ts';
+import { departmentsCollection } from '../department/department.model.ts';
+import type { ConsultMode, Doctor, DoctorDocument } from './doctor.model.ts';
 import { toPublicDoctor, toPublicReview } from './doctor.presenter.ts';
 import doctorRepository from './doctor.repository.ts';
 
@@ -101,4 +104,62 @@ const getBySlug = async (slug: string) => {
   };
 };
 
-export default { search, getBySlug, getVerified };
+export type DoctorApplication = Pick<
+  Doctor,
+  'department' | 'specialty' | 'degrees' | 'bmdcReg' | 'experienceYears' | 'city' | 'area' | 'fee' | 'modes' | 'bio'
+> & { clinicName: string; clinicAddress: string; documents: DoctorDocument[] };
+
+const slugify = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/^dr\.?\s+/, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'doctor';
+
+/** A newly registered doctor submits their profile; it stays hidden until an admin verifies it. */
+const apply = async (user: AuthUser, input: DoctorApplication) => {
+  if (await doctorRepository.findByUserId(user.id)) {
+    throw new HttpError(409, 'PROFILE_EXISTS', 'You have already submitted your doctor profile.');
+  }
+  if (!(await departmentsCollection.findOne({ slug: input.department }))) {
+    throw new HttpError(400, 'VALIDATION_ERROR', 'Pick one of the listed departments.');
+  }
+  const name = /^dr\.?\s/i.test(user.name) ? user.name : `Dr. ${user.name}`;
+  let slug = slugify(name);
+  while (await doctorRepository.slugTaken(slug)) slug = `${slugify(name)}-${randomInt(100, 1000)}`;
+  const now = new Date();
+  const { clinicName, clinicAddress, ...rest } = input;
+  return doctorRepository.insert({
+    ...rest,
+    userId: user.id,
+    slug,
+    name,
+    email: user.email,
+    image: null,
+    focus: input.specialty,
+    patientsCount: 0,
+    rating: 0,
+    reviewCount: 0,
+    clinic: { name: clinicName, address: clinicAddress },
+    schedule: 'Set by appointment slots',
+    followUpFee: Math.round(input.fee * 0.6),
+    expertise: [],
+    experience: [],
+    languages: ['Bangla', 'English'],
+    status: 'pending',
+    reviewedAt: null,
+    topRated: false,
+    createdAt: now,
+    updatedAt: now,
+  });
+};
+
+/** Replaces the documents; a rejected application goes back to the review queue. */
+const updateDocuments = async (doctor: Doctor, documents: DoctorDocument[]) => {
+  const fields: Partial<Doctor> = { documents };
+  if (doctor.status === 'rejected') Object.assign(fields, { status: 'pending', statusNote: '' });
+  await doctorRepository.update(doctor._id!, fields);
+  return { ...doctor, ...fields };
+};
+
+export default { search, getBySlug, getVerified, apply, updateDocuments };

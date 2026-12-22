@@ -20,6 +20,8 @@ const listSchema = z.object({
     .transform((v) => (v ? v.split(',').map((s) => s.trim()) : []))
     .pipe(z.array(z.enum(APPOINTMENT_STATUSES)).max(5)),
   date: z.string().regex(DATE_RE, 'Use a YYYY-MM-DD date.').optional(),
+  // Booking ref, patient or doctor name.
+  search: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().max(60).optional()),
   page: z.coerce.number().int().min(1).max(1000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });

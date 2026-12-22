@@ -1,4 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
+import { ObjectId } from 'mongodb';
+import { db } from '../config/db.ts';
 import { auth, ROLES, type Role } from '../lib/auth.ts';
 import { HttpError } from '../lib/http-error.ts';
 
@@ -31,17 +33,25 @@ export function requireAuth(...roles: Role[]) {
 
     const result = await auth.api.verifyJWT({ body: { token } }).catch(() => null);
     const payload = result?.payload;
-    const role = payload?.role as Role | undefined;
-    if (!payload || !role || !ROLES.includes(role)) {
+    const id = String(payload?.id ?? payload?.sub ?? '');
+    if (!payload || !ObjectId.isValid(id)) {
       throw new HttpError(401, 'INVALID_TOKEN', 'Your session has expired. Please log in again.');
     }
 
-    req.user = {
-      id: String(payload.id ?? payload.sub),
-      email: String(payload.email),
-      name: String(payload.name),
-      role,
-    };
+    // Read the account fresh, so role changes and suspensions apply at once
+    // instead of when the token expires.
+    const account = await db
+      .collection('user')
+      .findOne({ _id: new ObjectId(id) }, { projection: { name: 1, email: 1, role: 1, suspended: 1 } });
+    const role = account?.role as Role | undefined;
+    if (!account || !role || !ROLES.includes(role)) {
+      throw new HttpError(401, 'INVALID_TOKEN', 'Your session has expired. Please log in again.');
+    }
+    if (account.suspended) {
+      throw new HttpError(403, 'ACCOUNT_SUSPENDED', 'This account is suspended. Please contact CareSync support.');
+    }
+
+    req.user = { id, email: String(account.email), name: String(account.name), role };
 
     if (roles.length > 0 && !roles.includes(role)) {
       throw new HttpError(403, 'FORBIDDEN', 'You do not have access to this resource.');

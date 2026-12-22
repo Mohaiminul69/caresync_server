@@ -7,6 +7,11 @@ export type ConsultMode = (typeof CONSULT_MODES)[number];
 export const DOCTOR_STATUSES = ['pending', 'verified', 'rejected', 'suspended'] as const;
 export type DoctorStatus = (typeof DOCTOR_STATUSES)[number];
 
+export interface DoctorDocument {
+  label: string;
+  url: string;
+}
+
 export interface Doctor {
   _id?: ObjectId;
   /** Better Auth user id of the operator who owns this profile. */
@@ -38,6 +43,11 @@ export interface Doctor {
   experience: { role: string; place: string; period: string }[];
   languages: string[];
   status: DoctorStatus;
+  /** Admin's reason when rejecting or suspending. */
+  statusNote?: string;
+  reviewedAt?: Date | null;
+  /** Licence and degree documents the doctor submitted for verification. */
+  documents?: DoctorDocument[];
   topRated: boolean;
   createdAt: Date;
   updatedAt: Date;

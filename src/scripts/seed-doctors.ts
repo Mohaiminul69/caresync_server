@@ -95,6 +95,12 @@ try {
       ],
       languages: ['Bangla', 'English'],
       status: d.status ?? 'verified',
+      // Placeholder files in the client's public/sample-documents. The second pending
+      // doctor is missing a degree certificate, so admins see an incomplete application.
+      documents: [
+        { label: 'BMDC registration', url: '/sample-documents/bmdc-registration.svg' },
+        ...(d.name === 'Dr. Farzana Yasmin' ? [] : [{ label: 'Degree certificate', url: '/sample-documents/degree-certificate.svg' }]),
+      ],
       updatedAt: now,
     };
 

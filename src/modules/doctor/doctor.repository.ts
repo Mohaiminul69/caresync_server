@@ -26,4 +26,14 @@ const ratingBreakdown = (doctorId: ObjectId) =>
 const latestReviews = (doctorId: ObjectId, limit: number) =>
   reviewsCollection.find({ doctorId }).sort({ createdAt: -1 }).limit(limit).toArray();
 
-export default { findPage, count, findBySlug, findById, findByUserId, ratingBreakdown, latestReviews };
+const insert = async (doctor: Doctor) => {
+  const { insertedId } = await doctorsCollection.insertOne(doctor);
+  return { ...doctor, _id: insertedId };
+};
+
+const update = (id: ObjectId, fields: Partial<Doctor>) =>
+  doctorsCollection.updateOne({ _id: id }, { $set: { ...fields, updatedAt: new Date() } });
+
+const slugTaken = async (slug: string) => (await doctorsCollection.countDocuments({ slug }, { limit: 1 })) > 0;
+
+export default { insert, update, slugTaken, findPage, count, findBySlug, findById, findByUserId, ratingBreakdown, latestReviews };
