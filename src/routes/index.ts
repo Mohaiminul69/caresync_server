@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { db } from '../config/db.ts';
 import { HttpError } from '../lib/http-error.ts';
 import { requireAuth } from '../middlewares/auth.ts';
+import { departmentRouter } from '../modules/department/department.routes.ts';
+import { doctorRouter } from '../modules/doctor/doctor.routes.ts';
 
 const router = Router();
 
@@ -19,5 +21,8 @@ router.get('/health', async (_req, res) => {
 router.get('/me', requireAuth(), (req, res) => {
   res.json({ user: req.user });
 });
+
+router.use('/departments', departmentRouter);
+router.use('/doctors', doctorRouter);
 
 export default router;
