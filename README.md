@@ -1,6 +1,6 @@
 # CareSync (Server)
 
-REST API for CareSync, a telehealth booking platform for Bangladesh. It handles auth, doctor search, slots and bookings, SSLCommerz sandbox payments, the doctor queue and prescriptions, analytics, admin tools, the Claude-powered AI Health Assistant, support tickets, profiles and saved doctors.
+REST API for CareSync, a telehealth booking platform for Bangladesh. It handles auth, doctor search, slots and bookings, SSLCommerz sandbox payments, the doctor queue and prescriptions, analytics, admin tools, the Gemini-powered AI Health Assistant, support tickets, profiles and saved doctors.
 
 The front end lives in [caresync_client](https://github.com/Mohaiminul69/caresync_client).
 
@@ -17,7 +17,7 @@ The front end lives in [caresync_client](https://github.com/Mohaiminul69/caresyn
 
 ## Tech
 
-Express 5, TypeScript (ESM), the MongoDB Node driver, Better Auth (MongoDB adapter, email + Google, JWT plugin), zod 4 and the Anthropic SDK.
+Express 5, TypeScript (ESM), the MongoDB Node driver, Better Auth (MongoDB adapter, email + Google, JWT plugin), zod 4 and the Google Gen AI SDK (`@google/genai`).
 
 Each feature is a module under `src/modules/<name>/` with model, repository, service, controller and routes files. Every route is mounted under `/api`.
 
@@ -28,7 +28,7 @@ Each feature is a module under `src/modules/<name>/` with model, repository, ser
 - **Doctor search (C4).** `GET /api/doctors` filters by `department`, `minFee`/`maxFee`, `location`/`city`, `mode` and a `search` text query, sorts by rating, fee or experience, and pages with `.skip().limit()`.
 - **Doctor analytics (C1).** `GET /api/analytics/operator` uses `$match`/`$group`/`$project` pipelines to return revenue, monthly volume, average rating and growth.
 - **Payments.** SSLCommerz sandbox with success, fail, cancel and IPN handlers. Each payment stores the transaction id, booking ref, Paid/Unpaid status and a timestamp. Bookings are held as Pending until payment confirms them.
-- **AI assistant.** `POST /api/ai/chat` (signed-in users) calls Claude with structured output: urgency, department (limited to real departments), red flags and self-care. It returns top verified doctors with their next open slot. Emergencies are directed to 999. Limits: 20 messages an hour per user and 12 turns per chat. Without `ANTHROPIC_API_KEY` it answers 503 and the rest of the API keeps working.
+- **AI assistant.** `POST /api/ai/chat` (signed-in users) calls Google Gemini with structured JSON output: urgency, department (limited to real departments), red flags and self-care. It returns top verified doctors with their next open slot. Emergencies are directed to 999. Limits: 20 messages an hour per user and 12 turns per chat. Without `GEMINI_API_KEY` it answers 503 and the rest of the API keeps working.
 - **Serverless-friendly.** Nothing is kept in memory between requests. Rate limits and chats are stored in MongoDB.
 
 ## Endpoints (summary)
@@ -69,7 +69,7 @@ npm run dev             # http://localhost:5000
 | `CLIENT_URL` | yes | Client origin for CORS and payment redirects |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional | Google sign-in |
 | `SSLCZ_STORE_ID`, `SSLCZ_STORE_PASSWORD` | for payments | SSLCommerz **sandbox** store |
-| `ANTHROPIC_API_KEY` | for AI | Claude API key; `AI_MODEL` defaults to `claude-opus-5-5` |
+| `GEMINI_API_KEY` | for AI | Google AI Studio key (free tier); `GEMINI_MODEL` defaults to `gemini-3.8-flash` |
 | `IMGBB_API_KEY` | optional | Profile photo uploads; without it users paste an image link |
 
 ## Scripts

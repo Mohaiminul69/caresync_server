@@ -1,5 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { ApiError, GoogleGenAI } from '@google/genai';
 import { ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { env } from '../../config/env.ts';
@@ -15,7 +14,7 @@ import { systemPrompt } from './ai.prompt.ts';
 const MAX_USER_TURNS = 12;
 const CALLS_PER_HOUR = 20;
 
-const client = env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, timeout: 60_000, maxRetries: 1 }) : null;
+const client = env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: env.GEMINI_API_KEY }) : null;
 
 function answerSchema(slugs: [string, ...string[]]) {
   return z.object({
@@ -35,31 +34,38 @@ function answerSchema(slugs: [string, ...string[]]) {
   });
 }
 
-/** Asks Claude for the next reply. Returns null when the model declined. */
-async function askClaude(history: AiMessage[]) {
+/** Asks Gemini for the next reply. Returns null when it gave no usable answer (e.g. blocked by safety filters). */
+async function askModel(history: AiMessage[]) {
   if (!client) throw new HttpError(503, 'AI_NOT_CONFIGURED', 'The AI assistant is not available right now.');
   const departments = await departmentsCollection.find({}, { projection: { slug: 1, name: 1, blurb: 1 } }).sort({ slug: 1 }).toArray();
-  const slugs = departments.map((d) => d.slug) as [string, ...string[]];
+  const schema = answerSchema(departments.map((d) => d.slug) as [string, ...string[]]);
+  // Gemini takes plain JSON Schema; the $schema marker is left out.
+  const jsonSchema: Record<string, unknown> = { ...z.toJSONSchema(schema) };
+  delete jsonSchema.$schema;
 
   try {
-    const response = await client.beta.messages.parse({
-      model: env.AI_MODEL,
-      max_tokens: 16000,
-      // Re-runs a declined request on a suitable model inside the same call.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      system: systemPrompt(departments),
-      messages: history.map((m) => ({ role: m.role, content: m.content })),
-      output_config: { effort: 'medium', format: betaZodOutputFormat(answerSchema(slugs)) },
+    const response = await client.models.generateContent({
+      model: env.GEMINI_MODEL,
+      // Gemini calls the assistant's turns "model".
+      contents: history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+      config: {
+        systemInstruction: systemPrompt(departments),
+        // Structured output: the reply must match the schema, so the department is always a real one.
+        responseMimeType: 'application/json',
+        responseJsonSchema: jsonSchema,
+        temperature: 0.3,
+        httpOptions: { timeout: 60_000 },
+      },
     });
-    if (response.stop_reason === 'refusal' || !response.parsed_output) return null;
-    return response.parsed_output;
+    const parsed = schema.safeParse(JSON.parse(response.text ?? 'null'));
+    return parsed.success ? parsed.data : null;
   } catch (err) {
-    if (err instanceof Anthropic.RateLimitError) {
-      throw new HttpError(503, 'AI_BUSY', 'The assistant is busy. Please try again in a minute.');
-    }
-    if (err instanceof Anthropic.APIError) {
-      console.error('Claude API error', err.status, err.message);
+    if (err instanceof SyntaxError) return null;
+    if (err instanceof ApiError) {
+      console.error('Gemini API error', err.status, err.message);
+      if (err.status === 429) {
+        throw new HttpError(503, 'AI_BUSY', 'The assistant is busy. Please try again in a minute.');
+      }
       throw new HttpError(502, 'AI_UNAVAILABLE', 'The assistant could not answer right now. Please try again.');
     }
     throw err;
@@ -136,7 +142,7 @@ const chat = async (user: AuthUser, input: { chatId?: string; message: string })
   const userMessage: AiMessage = { role: 'user', content: input.message, createdAt: now };
   const history = [...(existing?.messages ?? []), userMessage];
   await aiUsageCollection.insertOne({ userId: user.id, createdAt: now });
-  const answer = await askClaude(history);
+  const answer = await askModel(history);
 
   const assistant: AiMessage = answer
     ? { role: 'assistant', content: answer.reply, triage: answer.stage === 'triage' ? answer.triage : null, createdAt: new Date() }

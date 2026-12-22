@@ -14,9 +14,9 @@ const schema = z.object({
   // SSLCommerz sandbox store. Payments are refused until both are set.
   SSLCZ_STORE_ID: z.string().default(''),
   SSLCZ_STORE_PASSWORD: z.string().default(''),
-  // AI assistant. Without a key the assistant answers 503 and the rest of the API works.
-  ANTHROPIC_API_KEY: z.string().default(''),
-  AI_MODEL: z.string().default('claude-opus-5-5'),
+  // AI assistant (Google Gemini). Without a key the assistant answers 503 and the rest of the API works.
+  GEMINI_API_KEY: z.string().default(''),
+  GEMINI_MODEL: z.string().default('gemini-3.8-flash'),
   // ImgBB key for profile photo uploads. Without it users can still paste an image URL.
   IMGBB_API_KEY: z.string().default(''),
 });
